@@ -8,14 +8,31 @@
 - 前端：Next.js（静态导出）＋ React
 - 后端：FastAPI ＋ uvicorn
 - 分析：snownlp（情感）、pypinyin（注音）
-- 存储：SQLite
+- 存储：PostgreSQL
 - 线上：Nginx
+
+## 项目结构
+
+- `app/`、`components/`：页面和 React 组件
+- `css/`：样式
+- `backend/main.py`：文本分析和历史记录接口
+- `backend/storage.py`：数据库连接、建表和读写
+- `backend/requirements.txt`：后端依赖
 
 ## 本地跑起来
 
-需要：Node.js 18+、Python 3.10+
+需要：Node.js 18.18+、Python 3.10+、PostgreSQL 16
 
-**后端**
+先启动 PostgreSQL，用管理员身份连接数据库，创建项目用户和数据库：
+
+```sql
+CREATE USER textlab_backend;
+CREATE DATABASE textlab OWNER textlab_backend;
+```
+
+在同一个 `psql` 会话里运行 `\password textlab_backend`，按提示设置密码。首次启动后端时会自动创建历史记录表和索引。
+
+**后端**（macOS / Ubuntu）
 
 ```bash
 cd backend
@@ -25,6 +42,20 @@ pip install -r requirements.txt
 cp .env.example .env          # 按下面「配置说明」填好
 fastapi dev                   # → http://localhost:8000
 ```
+
+**后端**（Windows PowerShell）
+
+```powershell
+cd backend
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+Get-Content requirements.txt | Where-Object { $_ -notmatch '^uvloop==' } | Set-Content "$env:TEMP\textlab-requirements.txt"
+pip install -r "$env:TEMP\textlab-requirements.txt"
+copy .env.example .env        # 按下面「配置说明」填好
+fastapi dev                   # → http://localhost:8000
+```
+
+已有 `.venv` 时，直接激活即可。Windows 的安装步骤会跳过不支持 Windows 的 `uvloop`。
 
 **前端**（另开一个终端）
 
@@ -36,7 +67,7 @@ npm run dev                   # → http://localhost:3000
 
 ## 部署到服务器
 
-前提：服务器上已装好 Python 3.10+、Node.js 18+ 和 Nginx。
+前提：服务器上已装好 Python 3.10+、Node.js 18.18+、PostgreSQL 16 和 Nginx，数据库用户和库已按上面的步骤建好。
 
 **1. 拉取代码**
 
@@ -66,6 +97,8 @@ cp .env.example .env              # 按下面「配置说明」填好
 **4. 后端：委托给 systemd**（首次部署才需要）
 
 新建 `/etc/systemd/system/zero-backend.service`：
+
+其中的用户和目录按服务器实际情况修改。
 
 ```ini
 [Unit]
@@ -146,7 +179,7 @@ sudo nginx -t && sudo systemctl reload nginx
 
 **7. 安全组 / 防火墙**
 
-只放行 **22（SSH）**、**80（HTTP）** 和 **443（HTTPS）**。**8000 不要放行**——后端只监听 `127.0.0.1`，由 Nginx 转发进去。
+只放行 **22（SSH）**、**80（HTTP）** 和 **443（HTTPS）**。**8000 和 5432 不要放行**——后端只监听 `127.0.0.1`，由 Nginx 转发进去；数据库也应配置为只供本机访问。
 
 **8. 验证**
 
@@ -190,4 +223,7 @@ sudo systemctl reload nginx            # 再让它重读
 
 | 键 | 说明 | 本地 | 线上 |
 | --- | --- | --- | --- |
-| `ALLOWED_ORIGINS` | 允许跨源访问的前端地址，多个用逗号隔开 | `http://localhost:3000` | `http://服务器IP`（不带端口） |
+| `ALLOWED_ORIGINS` | 允许跨源访问的前端地址，多个用逗号隔开 | `http://localhost:3000` | 站点地址，例如 `https://example.com` |
+| `DATABASE_URL` | PostgreSQL 连接串 | 本地数据库的连接串 | 服务器数据库的连接串 |
+
+连接串格式：`postgresql://textlab_backend:PASSWORD@localhost:5432/textlab`，把 `PASSWORD` 换成对应环境的密码（特殊字符需做 URL 编码）。真实密码只写在各自环境的 `backend/.env` 里。
